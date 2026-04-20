@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BugTracker — Projects</title>
+  <link rel="stylesheet" href="Styles.css">
+</head>
+<body>
+
+<div id="nav-placeholder"></div>
+
+<!-- Modal -->
+<div class="modal-overlay" id="project-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <span class="modal-title" id="modal-title">New Project</span>
+      <button class="modal-close" id="modal-close-btn">✕</button>
+    </div>
+    <div class="modal-body">
+      <form id="project-form" novalidate>
+        <div class="form-group" style="margin-bottom:16px">
+          <label class="form-label" for="p-name">Project Name <span class="text-danger">*</span></label>
+          <input type="text" id="p-name" placeholder="e.g. Customer Portal, Mobile App…" maxlength="100">
+        </div>
+        <div id="project-error" class="hidden" style="background:var(--red-dim);border:1px solid var(--red);border-radius:var(--radius);padding:10px 14px;font-size:12px;color:var(--red);margin-bottom:12px"></div>
+        <div class="form-actions" style="margin-top:12px;padding-top:12px">
+          <button type="submit" class="btn btn-primary" id="project-submit-btn">Create Project</button>
+          <button type="button" class="btn btn-ghost" id="modal-cancel-btn">Cancel</button>
+          <button type="button" class="btn btn-danger" id="project-delete-btn" style="margin-left:auto;display:none">Delete</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<main class="page">
+  <div class="page-header flex items-center" style="justify-content:space-between">
+    <div>
+      <h1 class="page-title">Projects</h1>
+      <p class="page-subtitle">Organise issues by project or product area.</p>
+    </div>
+    <button class="btn btn-primary" id="btn-add-project">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+      New Project
+    </button>
+  </div>
+
+  <div class="toolbar" style="margin-bottom:20px">
+    <div class="search-wrap">
+      <span class="search-icon">⌕</span>
+      <input type="text" id="project-search" placeholder="Search projects…" style="width:260px">
+    </div>
+    <span class="text-muted" id="project-count" style="font-size:12px;margin-left:8px"></span>
+  </div>
+
+  <div id="projects-grid" class="item-grid"></div>
+  <div id="empty-projects" class="empty-state hidden">
+    <div class="empty-icon">📁</div>
+    <div class="empty-title">No projects yet</div>
+    <div class="empty-text">Create a project first before logging issues.</div>
+  </div>
+
+  <!-- Per-project issue breakdown -->
+  <div id="project-detail" style="display:none;margin-top:32px">
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title" id="detail-proj-name"></span>
+        <div style="display:flex;gap:10px;align-items:center">
+          <span class="tag" id="detail-proj-id"></span>
+          <button class="btn btn-ghost btn-sm" id="detail-close">✕</button>
+        </div>
+      </div>
+      <div class="card-body">
+        <div class="stats-row" style="grid-template-columns:repeat(4,1fr)" id="detail-stats"></div>
+        <div id="detail-issues-table" style="margin-top:16px"></div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script src="Storage.js"></script>
+<script src="Utils.js"></script>
+<script src="Nav.js"></script>
+<script>
+  injectNav();
+  seedIfEmpty();
+
+  let editingId = null;
+  const modal      = document.getElementById('project-modal');
+  const form       = document.getElementById('project-form');
+  const submitBtn  = document.getElementById('project-submit-btn');
+  const deleteBtn  = document.getElementById('project-delete-btn');
+  const modalTitle = document.getElementById('modal-title');
+
+  function openModal(project = null) {
+    editingId = project ? project.id : null;
+    modalTitle.textContent  = project ? 'Edit Project' : 'New Project';
+    submitBtn.textContent   = project ? 'Update Project' : 'Create Project';
+    deleteBtn.style.display = project ? '' : 'none';
+    document.getElementById('p-name').value = project?.name || '';
+    document.getElementById('project-error').classList.add('hidden');
+    modal.classList.add('open');
+  }
+
+  function closeModal() { modal.classList.remove('open'); editingId = null; }
+
+  document.getElementById('btn-add-project').onclick = () => openModal();
+  document.getElementById('modal-close-btn').onclick = closeModal;
+  document.getElementById('modal-cancel-btn').onclick = closeModal;
+  modal.addEventListener('click', e => { if (e.target === modal) closeModal(); });
+
+  deleteBtn.onclick = () => {
+    const p   = getProjectById(editingId);
+    const cnt = getIssues().filter(i => i.projectId === editingId).length;
+    const msg = cnt > 0
+      ? `Delete "${p.name}"? This project has ${cnt} issue${cnt !== 1 ? 's' : ''}. The issues will remain but lose their project link.`
+      : `Delete "${p.name}"?`;
+    confirm(msg, () => {
+      deleteProject(editingId);
+      closeModal();
+      toast('Project deleted');
+      renderProjects();
+    });
+  };
+
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    const errEl = document.getElementById('project-error');
+    errEl.classList.add('hidden');
+    const name = document.getElementById('p-name').value.trim();
+    if (!name) { errEl.textContent = 'Project name required.'; errEl.classList.remove('hidden'); return; }
+    if (editingId) { updateProject(editingId, { name }); toast('Project updated'); }
+    else           { createProject({ name }); toast('Project created'); }
+    closeModal();
+    renderProjects();
+  });
+
+  function showProjectDetail(projectId) {
+    const project = getProjectById(projectId);
+    const issues  = getIssues().filter(i => i.projectId === projectId);
+    const open     = issues.filter(i => computeStatus(i) === 'open').length;
+    const overdue  = issues.filter(i => computeStatus(i) === 'overdue').length;
+    const resolved = issues.filter(i => computeStatus(i) === 'resolved').length;
+
+    document.getElementById('detail-proj-name').textContent = project.name;
+    document.getElementById('detail-proj-id').textContent   = project.id;
+
+    document.getElementById('detail-stats').innerHTML = `
+      <div class="stat-card total"><div class="stat-num">${issues.length}</div><div class="stat-label">Total</div></div>
+      <div class="stat-card open"><div class="stat-num">${open}</div><div class="stat-label">Open</div></div>
+      <div class="stat-card overdue"><div class="stat-num">${overdue}</div><div class="stat-label">Overdue</div></div>
+      <div class="stat-card resolved"><div class="stat-num">${resolved}</div><div class="stat-label">Resolved</div></div>
+    `;
+
+    if (issues.length === 0) {
+      document.getElementById('detail-issues-table').innerHTML =
+        '<p style="color:var(--text-muted);font-size:12px;text-align:center;padding:20px">No issues in this project yet.</p>';
+    } else {
+      document.getElementById('detail-issues-table').innerHTML = `
+        <table>
+          <thead><tr><th>ID</th><th>Summary</th><th>Priority</th><th>Status</th><th>Assignee</th></tr></thead>
+          <tbody>${issues.map(i => `
+            <tr onclick="location.href='issue.html?id=${i.id}'" style="cursor:pointer">
+              <td class="td-id">${i.id}</td>
+              <td>${escHtml(i.summary)}</td>
+              <td>${priorityBadge(i.priority)}</td>
+              <td>${statusBadge(i)}</td>
+              <td>${i.assigneeId ? escHtml(personName(i.assigneeId)) : '<span class="text-muted">—</span>'}</td>
+            </tr>`).join('')}
+          </tbody>
+        </table>`;
+    }
+
+    const det = document.getElementById('project-detail');
+    det.style.display = '';
+    det.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  document.getElementById('detail-close').onclick = () => {
+    document.getElementById('project-detail').style.display = 'none';
+  };
+
+  function renderProjects() {
+    const search   = document.getElementById('project-search').value.toLowerCase();
+    const all      = getProjects();
+    const filtered = search ? all.filter(p => p.name.toLowerCase().includes(search)) : all;
+    const issues   = getIssues();
+
+    document.getElementById('project-count').textContent = `${filtered.length} project${filtered.length !== 1 ? 's' : ''}`;
+
+    const grid  = document.getElementById('projects-grid');
+    const empty = document.getElementById('empty-projects');
+
+    if (filtered.length === 0) {
+      grid.innerHTML = '';
+      empty.classList.remove('hidden');
+      return;
+    }
+    empty.classList.add('hidden');
+
+    grid.innerHTML = filtered.map(p => {
+      const cnt      = issues.filter(i => i.projectId === p.id).length;
+      const openCnt  = issues.filter(i => i.projectId === p.id && computeStatus(i) === 'open').length;
+      const overCnt  = issues.filter(i => i.projectId === p.id && computeStatus(i) === 'overdue').length;
+      return `
+      <div class="item-card" style="cursor:pointer" onclick="showProjectDetail('${p.id}')">
+        <div class="avatar project">${escHtml(p.name.slice(0,2).toUpperCase())}</div>
+        <div class="item-info">
+          <div class="item-name">${escHtml(p.name)}</div>
+          <div class="item-sub">${p.id}</div>
+          <div style="margin-top:5px;display:flex;gap:5px;flex-wrap:wrap">
+            <span class="tag">${cnt} issue${cnt !== 1 ? 's' : ''}</span>
+            ${openCnt  ? `<span class="badge badge-open" style="font-size:9px">${openCnt} open</span>`    : ''}
+            ${overCnt  ? `<span class="badge badge-overdue" style="font-size:9px">${overCnt} overdue</span>` : ''}
+          </div>
+        </div>
+        <div class="item-actions">
+          <button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();openModal(getProjectById('${p.id}'))">Edit</button>
+        </div>
+      </div>`;
+    }).join('');
+  }
+
+  function escHtml(s) {
+    return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  }
+
+  document.getElementById('project-search').addEventListener('input', renderProjects);
+  renderProjects();
+</script>
+</body>
+</html>

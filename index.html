@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BugTracker — Dashboard</title>
+  <link rel="stylesheet" href="Styles.css">
+</head>
+<body>
+
+<div id="nav-placeholder"></div>
+
+<main class="page">
+  <div class="page-header flex items-center" style="justify-content:space-between">
+    <div>
+      <h1 class="page-title">Dashboard</h1>
+      <p class="page-subtitle" id="subtitle">Loading issues…</p>
+    </div>
+    <a href="CreateIssues.html" class="btn btn-primary">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+      New Issue
+    </a>
+  </div>
+
+  <!-- Stats -->
+  <div class="stats-row">
+    <div class="stat-card total">
+      <div class="stat-num" id="stat-total">0</div>
+      <div class="stat-label">Total Issues</div>
+    </div>
+    <div class="stat-card open">
+      <div class="stat-num" id="stat-open">0</div>
+      <div class="stat-label">Open</div>
+    </div>
+    <div class="stat-card overdue">
+      <div class="stat-num" id="stat-overdue">0</div>
+      <div class="stat-label">Overdue</div>
+    </div>
+    <div class="stat-card resolved">
+      <div class="stat-num" id="stat-resolved">0</div>
+      <div class="stat-label">Resolved</div>
+    </div>
+  </div>
+
+  <!-- Table card -->
+  <div class="card">
+    <div class="card-header">
+      <span class="card-title">Issues</span>
+      <span class="text-muted" id="result-count" style="font-size:11px"></span>
+    </div>
+
+    <!-- Toolbar -->
+    <div style="padding:14px 20px 0; border-bottom:1px solid var(--border)">
+      <div class="toolbar">
+        <div class="search-wrap">
+          <span class="search-icon">⌕</span>
+          <input type="text" id="search" placeholder="Search issues…" style="width:220px">
+        </div>
+        <select id="filter-status" style="width:150px">
+          <option value="">All statuses</option>
+          <option value="open">Open</option>
+          <option value="overdue">Overdue</option>
+          <option value="resolved">Resolved</option>
+        </select>
+        <select id="filter-priority" style="width:150px">
+          <option value="">All priorities</option>
+          <option value="high">High</option>
+          <option value="medium">Medium</option>
+          <option value="low">Low</option>
+        </select>
+        <select id="filter-project" style="width:180px">
+          <option value="">All projects</option>
+        </select>
+        <button class="btn btn-ghost btn-sm" id="btn-clear">Clear filters</button>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <table id="issues-table">
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Summary</th>
+            <th>Project</th>
+            <th>Assignee</th>
+            <th>Priority</th>
+            <th>Status</th>
+            <th>Target Date</th>
+            <th style="text-align:right">Actions</th>
+          </tr>
+        </thead>
+        <tbody id="issues-tbody"></tbody>
+      </table>
+      <div id="empty-state" class="empty-state hidden">
+        <div class="empty-icon">🔍</div>
+        <div class="empty-title">No issues found</div>
+        <div class="empty-text">Try adjusting your filters or <a href="CreateIssues.html" style="color:var(--accent)">create a new issue</a>.</div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script src="Storage.js"></script>
+<script src="Utils.js"></script>
+<script src="Nav.js"></script>
+<script>
+  injectNav();
+  seedIfEmpty();
+
+  const tbody   = document.getElementById('issues-tbody');
+  const empty   = document.getElementById('empty-state');
+  const table   = document.getElementById('issues-table');
+  const resCount= document.getElementById('result-count');
+
+  function renderIssues() {
+    const status    = document.getElementById('filter-status').value;
+    const priority  = document.getElementById('filter-priority').value;
+    const projectId = document.getElementById('filter-project').value;
+    const search    = document.getElementById('search').value.trim();
+
+    const all      = getIssues();
+    const filtered = filterIssues(all, { status, priority, projectId, search });
+
+    // Update stats (always from full list)
+    document.getElementById('stat-total').textContent    = all.length;
+    document.getElementById('stat-open').textContent     = all.filter(i => computeStatus(i) === 'open').length;
+    document.getElementById('stat-overdue').textContent  = all.filter(i => computeStatus(i) === 'overdue').length;
+    document.getElementById('stat-resolved').textContent = all.filter(i => computeStatus(i) === 'resolved').length;
+    document.getElementById('subtitle').textContent      = `${all.length} total issue${all.length !== 1 ? 's' : ''} across all projects`;
+    resCount.textContent = filtered.length !== all.length ? `${filtered.length} result${filtered.length !== 1 ? 's' : ''}` : '';
+
+    if (filtered.length === 0) {
+      tbody.innerHTML = '';
+      empty.classList.remove('hidden');
+      table.querySelector('thead').classList.add('hidden');
+      return;
+    }
+
+    empty.classList.add('hidden');
+    table.querySelector('thead').classList.remove('hidden');
+
+    const frag = document.createDocumentFragment();
+    filtered.forEach(issue => {
+      const status = computeStatus(issue);
+      const tr = document.createElement('tr');
+      tr.onclick = (e) => {
+        if (e.target.closest('.action-btns')) return;
+        location.href = `Issues.html?id=${issue.id}`;
+      };
+      tr.innerHTML = `
+        <td class="td-id">${issue.id}</td>
+        <td>
+          <a href="Issues.html?id=${issue.id}" class="td-link" onclick="event.stopPropagation()">
+            ${escHtml(issue.summary)}
+          </a>
+        </td>
+        <td>${escHtml(projectName(issue.projectId))}</td>
+        <td>${issue.assigneeId
+          ? `<span style="display:inline-flex;align-items:center;gap:6px">
+               <span style="width:22px;height:22px;border-radius:50%;background:var(--accent-dim);border:1px solid var(--accent);display:inline-flex;align-items:center;justify-content:center;font-size:9px;font-weight:700;color:var(--accent)">${personInitials(issue.assigneeId)}</span>
+               ${escHtml(personName(issue.assigneeId).split(' ')[0])}
+             </span>`
+          : '<span class="text-muted">Unassigned</span>'}</td>
+        <td>${priorityBadge(issue.priority)}</td>
+        <td>${statusBadge(issue)}</td>
+        <td class="${isOverdue(issue.targetResolutionDate) && status !== 'resolved' ? 'text-danger' : ''}">
+          ${formatDate(issue.targetResolutionDate)}
+        </td>
+        <td style="text-align:right">
+          <span class="action-btns" style="display:inline-flex;gap:6px">
+            <a href="Issues.html?id=${issue.id}" class="btn btn-ghost btn-sm" onclick="event.stopPropagation()">View</a>
+            <a href="CreateIssues.html?edit=${issue.id}" class="btn btn-ghost btn-sm" onclick="event.stopPropagation()">Edit</a>
+            <button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();handleDelete('${issue.id}')">✕</button>
+          </span>
+        </td>`;
+      frag.appendChild(tr);
+    });
+    tbody.innerHTML = '';
+    tbody.appendChild(frag);
+  }
+
+  function handleDelete(id) {
+    const issue = getIssueById(id);
+    if (!issue) return;
+    confirm(`Delete "${issue.summary}"? This cannot be undone.`, () => {
+      deleteIssue(id);
+      toast('Issue deleted');
+      renderIssues();
+    });
+  }
+
+  function escHtml(s) {
+    return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  }
+
+  // Populate project filter
+  populateProjectSelect(document.getElementById('filter-project'), { blankLabel: 'All projects' });
+
+  // Wire filters
+  ['filter-status','filter-priority','filter-project'].forEach(id =>
+    document.getElementById(id).addEventListener('change', renderIssues));
+  document.getElementById('search').addEventListener('input', renderIssues);
+  document.getElementById('btn-clear').addEventListener('click', () => {
+    document.getElementById('filter-status').value = '';
+    document.getElementById('filter-priority').value = '';
+    document.getElementById('filter-project').value = '';
+    document.getElementById('search').value = '';
+    renderIssues();
+  });
+
+  renderIssues();
+</script>
+</body>
+</html>

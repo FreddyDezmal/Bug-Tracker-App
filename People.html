@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BugTracker — People</title>
+  <link rel="stylesheet" href="Styles.css">
+</head>
+<body>
+
+<div id="nav-placeholder"></div>
+
+<!-- Add / Edit modal -->
+<div class="modal-overlay" id="person-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <span class="modal-title" id="modal-title">Add Person</span>
+      <button class="modal-close" id="modal-close-btn">✕</button>
+    </div>
+    <div class="modal-body">
+      <form id="person-form" novalidate>
+        <div class="form-grid" style="gap:14px">
+          <div class="form-group">
+            <label class="form-label" for="p-name">First Name <span class="text-danger">*</span></label>
+            <input type="text" id="p-name" placeholder="Alice">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="p-surname">Last Name <span class="text-danger">*</span></label>
+            <input type="text" id="p-surname" placeholder="Nkosi">
+          </div>
+          <div class="form-group full">
+            <label class="form-label" for="p-email">Email <span class="text-danger">*</span></label>
+            <input type="email" id="p-email" placeholder="alice@example.com">
+          </div>
+          <div class="form-group full">
+            <label class="form-label" for="p-username">Username <span class="text-danger">*</span></label>
+            <input type="text" id="p-username" placeholder="alice_n">
+          </div>
+        </div>
+        <div id="person-error" class="hidden" style="background:var(--red-dim);border:1px solid var(--red);border-radius:var(--radius);padding:10px 14px;font-size:12px;color:var(--red);margin-top:12px"></div>
+        <div class="form-actions" style="margin-top:16px;padding-top:14px">
+          <button type="submit" class="btn btn-primary" id="person-submit-btn">Add Person</button>
+          <button type="button" class="btn btn-ghost" id="modal-cancel-btn">Cancel</button>
+          <button type="button" class="btn btn-danger" id="person-delete-btn" style="margin-left:auto;display:none">Delete</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<main class="page">
+  <div class="page-header flex items-center" style="justify-content:space-between">
+    <div>
+      <h1 class="page-title">People</h1>
+      <p class="page-subtitle">Manage team members who can report or be assigned to issues.</p>
+    </div>
+    <button class="btn btn-primary" id="btn-add-person">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+      Add Person
+    </button>
+  </div>
+
+  <!-- Search -->
+  <div class="toolbar" style="margin-bottom:20px">
+    <div class="search-wrap">
+      <span class="search-icon">⌕</span>
+      <input type="text" id="person-search" placeholder="Search by name, email or username…" style="width:300px">
+    </div>
+    <span class="text-muted" id="person-count" style="font-size:12px;margin-left:8px"></span>
+  </div>
+
+  <div id="people-grid" class="item-grid"></div>
+  <div id="empty-people" class="empty-state hidden">
+    <div class="empty-icon">👤</div>
+    <div class="empty-title">No people yet</div>
+    <div class="empty-text">Add team members so you can assign issues to them.</div>
+  </div>
+
+  <!-- Issue count info per person -->
+  <div id="person-issues-info" style="margin-top:24px;display:none">
+    <div class="card" style="margin-top:16px">
+      <div class="card-header">
+        <span class="card-title" id="info-name"></span>
+        <button class="btn btn-ghost btn-sm" id="info-close">✕</button>
+      </div>
+      <div class="card-body" id="info-body"></div>
+    </div>
+  </div>
+</main>
+
+<script src="Storage.js"></script>
+<script src="Utils.js"></script>
+<script src="Nav.js"></script>
+<script>
+  injectNav();
+  seedIfEmpty();
+
+  let editingId = null;
+  const modal        = document.getElementById('person-modal');
+  const form         = document.getElementById('person-form');
+  const submitBtn    = document.getElementById('person-submit-btn');
+  const deleteBtn    = document.getElementById('person-delete-btn');
+  const modalTitle   = document.getElementById('modal-title');
+
+  function openModal(person = null) {
+    editingId = person ? person.id : null;
+    modalTitle.textContent  = person ? 'Edit Person' : 'Add Person';
+    submitBtn.textContent   = person ? 'Update Person' : 'Add Person';
+    deleteBtn.style.display = person ? '' : 'none';
+    document.getElementById('p-name').value     = person?.name     || '';
+    document.getElementById('p-surname').value  = person?.surname  || '';
+    document.getElementById('p-email').value    = person?.email    || '';
+    document.getElementById('p-username').value = person?.username || '';
+    document.getElementById('person-error').classList.add('hidden');
+    modal.classList.add('open');
+  }
+
+  function closeModal() { modal.classList.remove('open'); editingId = null; }
+
+  document.getElementById('btn-add-person').onclick = () => openModal();
+  document.getElementById('modal-close-btn').onclick = closeModal;
+  document.getElementById('modal-cancel-btn').onclick = closeModal;
+  modal.addEventListener('click', e => { if (e.target === modal) closeModal(); });
+
+  deleteBtn.onclick = () => {
+    const p = getPersonById(editingId);
+    confirm(`Remove "${p.name} ${p.surname}"? They will be removed from all issue assignments.`, () => {
+      deletePerson(editingId);
+      closeModal();
+      toast('Person removed');
+      renderPeople();
+    });
+  };
+
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    const errEl = document.getElementById('person-error');
+    errEl.classList.add('hidden');
+    const name     = document.getElementById('p-name').value.trim();
+    const surname  = document.getElementById('p-surname').value.trim();
+    const email    = document.getElementById('p-email').value.trim();
+    const username = document.getElementById('p-username').value.trim();
+    const errors   = [];
+    if (!name)     errors.push('First name required.');
+    if (!surname)  errors.push('Last name required.');
+    if (!email)    errors.push('Email required.');
+    if (!username) errors.push('Username required.');
+    if (errors.length) { errEl.textContent = errors.join(' '); errEl.classList.remove('hidden'); return; }
+
+    // Username uniqueness
+    const all = getPeople().filter(p => p.id !== editingId);
+    if (all.find(p => p.username === username)) {
+      errEl.textContent = 'Username already taken.'; errEl.classList.remove('hidden'); return;
+    }
+
+    if (editingId) { updatePerson(editingId, { name, surname, email, username }); toast('Person updated'); }
+    else           { createPerson({ name, surname, email, username }); toast('Person added'); }
+    closeModal();
+    renderPeople();
+  });
+
+  function renderPeople() {
+    const search = document.getElementById('person-search').value.toLowerCase();
+    const all    = getPeople();
+    const filtered = search
+      ? all.filter(p => (p.name+' '+p.surname+' '+p.email+' '+p.username).toLowerCase().includes(search))
+      : all;
+
+    document.getElementById('person-count').textContent = `${filtered.length} person${filtered.length !== 1 ? 's' : ''}`;
+
+    const grid  = document.getElementById('people-grid');
+    const empty = document.getElementById('empty-people');
+
+    if (filtered.length === 0) {
+      grid.innerHTML = '';
+      empty.classList.remove('hidden');
+      return;
+    }
+    empty.classList.add('hidden');
+
+    // Count issues per person
+    const issues = getIssues();
+    const issuesByPerson = {};
+    issues.forEach(i => {
+      if (i.assigneeId) issuesByPerson[i.assigneeId] = (issuesByPerson[i.assigneeId] || 0) + 1;
+    });
+
+    grid.innerHTML = filtered.map(p => `
+      <div class="item-card">
+        <div class="avatar">${(p.name[0]||'?') + (p.surname[0]||'?')}</div>
+        <div class="item-info">
+          <div class="item-name">${escHtml(p.name + ' ' + p.surname)}</div>
+          <div class="item-sub">${escHtml(p.email)}</div>
+          <div style="margin-top:4px;display:flex;gap:6px;align-items:center">
+            <span class="tag">@${escHtml(p.username)}</span>
+            <span class="tag">${issuesByPerson[p.id] || 0} issue${issuesByPerson[p.id] !== 1 ? 's' : ''} assigned</span>
+          </div>
+        </div>
+        <div class="item-actions">
+          <button class="btn btn-ghost btn-sm" onclick="openModal(getPersonById('${p.id}'))">Edit</button>
+        </div>
+      </div>`).join('');
+  }
+
+  function escHtml(s) {
+    return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  }
+
+  document.getElementById('person-search').addEventListener('input', renderPeople);
+  renderPeople();
+</script>
+</body>
+</html>

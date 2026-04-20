@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BugTracker — Issue</title>
+  <link rel="stylesheet" href="Styles.css">
+</head>
+<body>
+
+<div id="nav-placeholder"></div>
+
+<main class="page">
+  <div class="page-header">
+    <div class="flex items-center gap-2" style="margin-bottom:8px">
+      <a href="index.html" class="btn btn-ghost btn-sm">← Back</a>
+    </div>
+    <h1 class="page-title" id="page-title">New Issue</h1>
+    <p class="page-subtitle" id="page-subtitle">Fill in the details below to log a new bug or issue.</p>
+  </div>
+
+  <div class="card">
+    <div class="card-header">
+      <span class="card-title" id="form-heading">Issue Details</span>
+      <span class="tag" id="edit-id-tag" style="display:none"></span>
+    </div>
+    <div class="card-body">
+      <form id="issue-form" novalidate>
+        <div class="form-grid">
+
+          <!-- Summary -->
+          <div class="form-group full">
+            <label class="form-label" for="summary">Summary <span class="text-danger">*</span></label>
+            <input type="text" id="summary" placeholder="Short, clear description of the issue" maxlength="200">
+            <span class="form-hint">Max 200 characters. Be specific — e.g. "Login button freezes on iOS 16".</span>
+          </div>
+
+          <!-- Description -->
+          <div class="form-group full">
+            <label class="form-label" for="description">Description</label>
+            <textarea id="description" rows="4" placeholder="Steps to reproduce, expected vs actual behaviour, environment details…" style="min-height:110px"></textarea>
+          </div>
+
+          <!-- Project -->
+          <div class="form-group">
+            <label class="form-label" for="project">Project <span class="text-danger">*</span></label>
+            <select id="project"></select>
+          </div>
+
+          <!-- Reporter -->
+          <div class="form-group">
+            <label class="form-label" for="reporter">Reporter <span class="text-danger">*</span></label>
+            <select id="reporter"></select>
+          </div>
+
+          <!-- Assignee -->
+          <div class="form-group">
+            <label class="form-label" for="assignee">Assignee</label>
+            <select id="assignee"></select>
+            <span class="form-hint">Leave blank if not yet assigned.</span>
+          </div>
+
+          <!-- Priority -->
+          <div class="form-group">
+            <label class="form-label" for="priority">Priority <span class="text-danger">*</span></label>
+            <select id="priority">
+              <option value="low">Low</option>
+              <option value="medium" selected>Medium</option>
+              <option value="high">High</option>
+            </select>
+          </div>
+
+          <!-- Date Identified -->
+          <div class="form-group">
+            <label class="form-label" for="dateIdentified">Date Identified <span class="text-danger">*</span></label>
+            <input type="date" id="dateIdentified">
+          </div>
+
+          <!-- Target Resolution -->
+          <div class="form-group">
+            <label class="form-label" for="targetDate">Target Resolution Date</label>
+            <input type="date" id="targetDate">
+          </div>
+
+          <!-- Divider for resolution fields (edit mode only) -->
+          <div class="form-group full" id="resolution-section" style="display:none">
+            <div style="border-top:1px solid var(--border);padding-top:20px;margin-top:4px">
+              <p class="form-label" style="margin-bottom:14px;color:var(--green)">Resolution Details</p>
+              <div class="form-grid" style="gap:16px">
+                <div class="form-group">
+                  <label class="form-label" for="actualDate">Actual Resolution Date</label>
+                  <input type="date" id="actualDate">
+                  <span class="form-hint">Set this date to mark the issue as resolved.</span>
+                </div>
+                <div class="form-group">
+                </div>
+                <div class="form-group full">
+                  <label class="form-label" for="resolutionSummary">Resolution Summary</label>
+                  <textarea id="resolutionSummary" rows="3" placeholder="Describe how the issue was fixed…" style="min-height:80px"></textarea>
+                </div>
+              </div>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- Error message -->
+        <div id="form-error" class="hidden" style="background:var(--red-dim);border:1px solid var(--red);border-radius:var(--radius);padding:10px 14px;font-size:12px;color:var(--red);margin-top:16px"></div>
+
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary" id="submit-btn">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+            Save Issue
+          </button>
+          <a href="index.html" class="btn btn-ghost">Cancel</a>
+          <button type="button" class="btn btn-danger" id="delete-btn" style="margin-left:auto;display:none">
+            Delete Issue
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+</main>
+
+<script src="Storage.js"></script>
+<script src="Utils.js"></script>
+<script src="Nav.js"></script>
+<script>
+  injectNav();
+  seedIfEmpty();
+
+  const params  = new URLSearchParams(location.search);
+  const editId  = params.get('edit');
+  let editIssue = null;
+
+  // Populate dropdowns
+  populateProjectSelect(document.getElementById('project'));
+  populatePeopleSelect(document.getElementById('reporter'));
+  populatePeopleSelect(document.getElementById('assignee'), { blankLabel: '— Unassigned —' });
+
+  // Default date identified
+  document.getElementById('dateIdentified').value = today();
+
+  // Edit mode
+  if (editId) {
+    editIssue = getIssueById(editId);
+    if (!editIssue) { location.href = 'index.html'; }
+
+    document.getElementById('page-title').textContent   = 'Edit Issue';
+    document.getElementById('page-subtitle').textContent = `Editing ${editIssue.id}`;
+    document.getElementById('form-heading').textContent  = 'Edit Issue Details';
+    document.getElementById('edit-id-tag').textContent   = editIssue.id;
+    document.getElementById('edit-id-tag').style.display = '';
+    document.getElementById('resolution-section').style.display = '';
+    document.getElementById('submit-btn').innerHTML =
+      `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg> Update Issue`;
+    document.getElementById('delete-btn').style.display = '';
+
+    // Pre-fill
+    document.getElementById('summary').value       = editIssue.summary;
+    document.getElementById('description').value   = editIssue.description;
+    document.getElementById('priority').value      = editIssue.priority;
+    document.getElementById('dateIdentified').value= editIssue.dateIdentified;
+    if (editIssue.targetResolutionDate) document.getElementById('targetDate').value    = editIssue.targetResolutionDate;
+    if (editIssue.actualResolutionDate) document.getElementById('actualDate').value    = editIssue.actualResolutionDate;
+    if (editIssue.resolutionSummary)    document.getElementById('resolutionSummary').value = editIssue.resolutionSummary;
+    document.getElementById('project').value  = editIssue.projectId || '';
+    document.getElementById('reporter').value = editIssue.reporterId || '';
+    document.getElementById('assignee').value = editIssue.assigneeId || '';
+
+    document.getElementById('delete-btn').addEventListener('click', () => {
+      confirm(`Delete "${editIssue.summary}"? This cannot be undone.`, () => {
+        deleteIssue(editId);
+        toast('Issue deleted');
+        setTimeout(() => location.href = 'index.html', 500);
+      });
+    });
+  }
+
+  // Form submit
+  document.getElementById('issue-form').addEventListener('submit', e => {
+    e.preventDefault();
+    const errEl = document.getElementById('form-error');
+    errEl.classList.add('hidden');
+
+    const summary    = document.getElementById('summary').value.trim();
+    const projectId  = document.getElementById('project').value;
+    const reporterId = document.getElementById('reporter').value;
+    const dateId     = document.getElementById('dateIdentified').value;
+
+    // Validation
+    const errors = [];
+    if (!summary)    errors.push('Summary is required.');
+    if (!projectId)  errors.push('Please select a project.');
+    if (!reporterId) errors.push('Please select a reporter.');
+    if (!dateId)     errors.push('Date identified is required.');
+
+    if (errors.length) {
+      errEl.textContent = errors.join(' ');
+      errEl.classList.remove('hidden');
+      errEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      return;
+    }
+
+    const fields = {
+      summary,
+      description:          document.getElementById('description').value.trim(),
+      projectId,
+      reporterId,
+      assigneeId:           document.getElementById('assignee').value || null,
+      priority:             document.getElementById('priority').value,
+      dateIdentified:       dateId,
+      targetResolutionDate: document.getElementById('targetDate').value || null,
+      actualResolutionDate: document.getElementById('actualDate')?.value || null,
+      resolutionSummary:    document.getElementById('resolutionSummary')?.value.trim() || null
+    };
+
+    if (editId) {
+      updateIssue(editId, fields);
+      toast('Issue updated successfully');
+    } else {
+      const issue = createIssue(fields);
+      toast(`Issue ${issue.id} created`);
+    }
+
+    setTimeout(() => location.href = 'index.html', 600);
+  });
+</script>
+</body>
+</html>
